@@ -2,5 +2,26 @@
   "name": "weather-board",
   "main": "weather.js",
   "compatibility_date": "2026-06-01",
-  "workers_dev": true
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RECORDER",
+        "class_name": "Recorder"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Recorder"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "13,43 * * * *"
+    ]
+  }
 }
