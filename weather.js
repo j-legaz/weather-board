@@ -450,7 +450,7 @@ export class Recorder extends DurableObject {
     if (!job.todo.length) return;
     const tries = Math.min(...job.todo.map((x) => x[1])), group = Math.floor(job.todo.find((x) => x[1] === tries)[0] / PER);
     const mine = job.todo.filter((x) => x[1] === tries && Math.floor(x[0] / PER) === group), again = [];
-    let lads = null, now = {}, sums = {};
+    let lads = null, lost = "", now = {}, sums = {};
     try {
       const r = await prices(day, group, this.env);
       if (r.err || Date.now() - r.at > MIN) throw new Error(r.err || "old prices");
@@ -461,12 +461,12 @@ export class Recorder extends DurableObject {
         try { if (a && Date.now() - a.at < 10 * MIN) for (const x of JSON.parse(a.body).data || []) { const c = PLACES.find((y) => y.station.slice(1) === x.station), y = c && latest(x); if (y) now[c.code] = y; } } catch { now = {}; }
         if (b && Date.now() - b.at < 30 * MIN) sums = summaries(b.body, PLACES, Date.now());
       }
-    } catch (e) { job.why = String((e && e.message) || e).slice(0, 80); }
+    } catch (e) { lost = String((e && e.message) || e).slice(0, 80); }
     const queue = [...mine], work = async () => {
       for (let x; (x = queue.shift());) {
         const c = PLACES[x[0]], lad = lads?.[c.code];
         try {
-          if (!lad?.rows.length) throw new Error(lads ? "no prices" : job.why);
+          if (!lad?.rows.length) throw new Error(lads ? "no prices" : lost);
           await this.call(slot, day, c, lad, now[c.code], sums[c.code]);
         } catch (e) { job.why = c.name + ": " + String((e && e.message) || e).slice(0, 80); again.push([x[0], tries + 1]); }
       }
