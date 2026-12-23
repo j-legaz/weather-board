@@ -1,0 +1,30 @@
+// The Top picks tab: ranking, warnings, what is left out, refreshing, and opening a city.
+import { ok, finish } from "./lib.mjs"; import { board } from "./board.mjs";
+const { p, errs } = await board({ nws: false });
+await p.goto("http://b.test/"); await p.click("#t3"); await p.waitForFunction(()=>Object.keys(board.S.k[0]).length===23&&Object.keys(board.S.k[1]).length===23&&Object.keys(board.S.obs).length>15,null,{timeout:30000});
+ok("no forecast, no picks",await p.locator("#picks .tile").count()===0&&/without fresh data/.test(await p.textContent("#pn0")),await p.textContent("#pn0"));
+console.log("live tomorrow:",await p.textContent("#pn1"),"| pill",await p.textContent("#pillText"));
+// made-up forecasts near the market's own number, one of them far off
+const seed=()=>p.evaluate(()=>{const S=board.S;for(const c of Object.values(board.BY)){for(const t of [0,1]){const k=S.k[t][c.code];k.at=Date.now();if(t)for(const r of k.rows){r[5]="active";if(r[2]==null||r[3]>=100||!r[2]){r[2]=15;r[3]=18}}}
+ const v=board.view(c,0,Date.now(),S.k[0][c.code],null,S.obs[c.code]),f0=(v.mk??60)+(c.code==="NYC"?-15:0),a=[],m=board.midnight(c,Date.now(),0),hi=S.k[1][c.code].rows,mid=(hi[2][0]+hi[2][1])/2;for(let h=0;h<48;h++){const pk=h<24?f0:mid,x=h%24;a.push({t:m+h*36e5,f:pk-Math.abs(x-15)*1.2})}a.at=Date.now();S.fc[c.code]=a}
+ for(const o of Object.values(S.obs))o.t=Math.max(o.t,Date.now()-20*6e4)});
+const redraw=()=>p.evaluate(()=>document.getElementById("sort").dispatchEvent(new Event("change"))); await seed(); await redraw();
+const list=i=>p.$$eval("#pl"+i+" .tile",x=>x.map(e=>[e.querySelector("strong").textContent,e.querySelector("b").textContent,...[...e.querySelectorAll("small:not([hidden])")].map(s=>s.textContent)]));
+const a=await list(0),b=await list(1); console.log(JSON.stringify(a),"\n",JSON.stringify(b),"\n",await p.textContent("#pn0"),"|",await p.textContent("#pn1"));
+ok("five of each, surest first",a.length===5&&b.length===5&&[a,b].every(l=>l.every((x,i)=>!i||parseInt(x[1])<=parseInt(l[i-1][1]))));
+const chk=await p.evaluate(()=>[0,1].map(t=>{let best=null;for(const c of Object.values(board.BY)){const v=board.view(c,t,Date.now(),board.S.k[t][c.code],board.S.fc[c.code],board.S.obs[c.code]);if(v.closed||t===0&&!v.ob)continue;for(const x of v.rows)if(x.p!=null&&(!best||x.p>best.p+1e-9))best={p:x.p}}return best.p})); ok("top number matches the city tables",[a,b].every((l,i)=>l[0][1]===(chk[i]>.99?"99%+":Math.round(chk[i]*100)+"%")),JSON.stringify(chk));
+await p.click("#pa0"); const all=await list(0); ok("Show all lists the rest",all.length>5&&new Set(all.map(x=>x[0].split(",")[0])).size===all.length,all.length+""); const ny=all.find(x=>x[0].startsWith("New York")); ok("disagreement is flagged",!ny||ny.some(s=>/may be wrong/.test(s)),JSON.stringify(ny)); await p.click("#pa0"); ok("and back to five",(await list(0)).length===5);
+const first=(await list(0))[0][0].split(",")[0];
+// stale and closed data give no pick
+const cut=async(f)=>{await p.evaluate(f);await redraw();const r=[(await list(0)).map(x=>x[0].split(",")[0]).includes(first),await p.textContent("#pn0")];await seed();await redraw();return r};
+await p.evaluate(n=>{window.X=Object.values(board.BY).find(c=>c.name===n).code},first); let r;
+r=await cut(()=>{board.S.fc[X].at=Date.now()-3*36e5}); ok("old forecast is left out",!r[0],r[1]); r=await cut(()=>{board.S.k[0][X].at=Date.now()-2*6e4}); ok("old price is left out",!r[0]); r=await cut(()=>{board.S.obs[X].t=Date.now()-3*36e5}); ok("old reading is left out",!r[0]);
+r=await cut(()=>{window.Q=board.S.k[0][X].rows.map(z=>z[5]);board.S.k[0][X].rows.forEach(z=>z[5]="closed")}); ok("closed market is left out",!r[0]&&/closed/.test(r[1]),r[1]); await p.evaluate(()=>board.S.k[0][X].rows.forEach((z,i)=>z[5]=Q[i])); 
+r=await p.evaluate(()=>board.S.k[1][X].rows.forEach(z=>z[5]="initialized")); await redraw(); ok("unopened market is explained",/1 not open for trading yet/.test(await p.textContent("#pn1")),await p.textContent("#pn1")); await seed(); await redraw();
+await p.focus("#pl0 .tile"); const t0=await p.evaluate(()=>[...board.S.kAt]); await p.waitForTimeout(32000); const t1=await p.evaluate(()=>[...board.S.kAt]); ok("both days keep updating",t1[0]>t0[0]&&t1[1]>t0[1]&&await p.textContent("#pillText")==="Live prices",JSON.stringify([t1[0]-t0[0],t1[1]-t0[1]])+" "+await p.textContent("#pillText")+" "+await p.evaluate(()=>board.S.feeds["Kalshi prices"].err+board.S.feeds["Kalshi prices"].note));
+await p.route("**/k/0/*",r=>r.fulfill({status:502,json:{error:"HTTP 429"}})); const u0=await p.evaluate(()=>board.S.kAt[1]); await p.waitForTimeout(24000); const u1=await p.evaluate(()=>board.S.kAt[1]); ok("one day failing doesn't stop the other",u1>u0,String(u1-u0)); await p.unroute("**/k/0/*");
+
+await seed();await redraw(); const w=(await list(1))[0][0].split(",")[0]; await p.click("#pl1 .tile"); await p.waitForTimeout(1500); let g=await p.evaluate(()=>{const c=[...board.S.open];return{c:c.map(x=>board.BY[x].name),tab:board.S.tab,top:Math.round(board.S.els.get(c[0]).box.getBoundingClientRect().top),picks:!document.getElementById("picks").hidden}}); ok("tapping opens tomorrow's city",g.c[0]===w&&g.tab===1&&!g.picks&&g.top>-3&&g.top<700,JSON.stringify(g));
+await p.click("#t3"); await seed();await redraw(); const w2=(await list(0))[0][0].split(",")[0]; await p.click("#pl0 .tile"); await p.waitForTimeout(1500); g=await p.evaluate(()=>[board.S.tab,[...board.S.open].map(x=>board.BY[x].name)]); ok("tapping opens today's city",g[0]===0&&g[1].includes(w2),JSON.stringify(g));
+await p.click("#t2"); ok("Paper test still works",await p.isVisible("#rec")&&!(await p.isVisible("#picks"))); await p.click("#t3"); await p.click("#t1"); ok("Tomorrow still works",await p.isVisible("#list")&&!(await p.isVisible("#picks"))); await p.click("#t3");
+for(const x of [390,320]){await p.setViewportSize({width:x,height:700}); ok("fits "+x+" wide",await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll(".tabs button")].every(e=>e.scrollWidth<=e.clientWidth)));} ok("no page errors",!errs.length,errs.join()); finish();
